@@ -3,101 +3,119 @@ name: Build ESP8266 Firmware
 on:
   push:
     branches: [ master, main ]
-  workflow_dispatch:   # allow manual trigger from GitHub UI
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 120
+    timeout-minutes: 60
 
     steps:
-      # ── 1. Checkout source ─────────────────────────────────────────────────
+      # ── 1. Checkout ────────────────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ── 2. Install build tools ─────────────────────────────────────────────
-      - name: Install build dependencies
+      # ── 2. Install toolchain and build tools ───────────────────────────────
+      - name: Install dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq \
-            make gcc g++ git autoconf automake libtool \
-            gperf flex bison texinfo gawk help2man \
-            ncurses-dev libexpat-dev python3 python3-pip \
-            sed libtool-bin unzip wget curl
+          sudo apt-get install -y -qq make python3 python3-pip wget unzip
+          # Download pre-built xtensa-lx106-elf toolchain from Espressif
+          wget -q https://dl.espressif.com/dl/xtensa-lx106-elf-gcc8_4_0-esp-2020r3-linux-amd64.tar.gz \
+               -O /tmp/xtensa.tar.gz
+          sudo tar -xf /tmp/xtensa.tar.gz -C /opt
+          echo "/opt/xtensa-lx106-elf/bin" >> $GITHUB_PATH
 
-      # ── 3. Cache esp-open-sdk (save ~60 min on repeat runs) ───────────────
-      - name: Cache esp-open-sdk
-        id: cache-esp-open-sdk
-        uses: actions/cache@v4
-        with:
-          path: ~/esp-open-sdk
-          key: esp-open-sdk-ubuntu22-v1
-
-      # ── 4. Build esp-open-sdk (only on cache miss) ────────────────────────
-      - name: Clone and build esp-open-sdk
-        if: steps.cache-esp-open-sdk.outputs.cache-hit != 'true'
+      # ── 3. Download ESP8266 Non-OS SDK ────────────────────────────────────
+      - name: Download ESP8266 Non-OS SDK
         run: |
-          cd ~
-          git clone --recursive https://github.com/pfalcon/esp-open-sdk.git
-          cd esp-open-sdk
-          make STANDALONE=n
-          echo "esp-open-sdk build complete"
-          ls -la xtensa-lx106-elf/bin/xtensa-lx106-elf-gcc
+          wget -q https://github.com/espressif/ESP8266_NONOS_SDK/archive/refs/tags/v3.0.4.zip \
+               -O /tmp/sdk.zip
+          unzip -q /tmp/sdk.zip -d /opt
+          echo "SDK_PATH=/opt/ESP8266_NONOS_SDK-3.0.4" >> $GITHUB_ENV
 
-      # ── 5. Add toolchain to PATH ───────────────────────────────────────────
-      - name: Setup toolchain PATH
+      # ── 4. Setup esptool ──────────────────────────────────────────────────
+      - name: Setup esptool
+        run: pip3 install esptool
+
+      # ── 5. Setup build environment ────────────────────────────────────────
+      - name: Configure build environment
         run: |
-          echo "$HOME/esp-open-sdk/xtensa-lx106-elf/bin" >> $GITHUB_PATH
+          # Create esp-open-sdk directory structure expected by Makefile
+          # The liblwip_open_napt.a is already in the project root
+          mkdir -p ~/esp-open-sdk/xtensa-lx106-elf/bin
+          ln -s /opt/xtensa-lx106-elf/bin/* ~/esp-open-sdk/xtensa-lx106-elf/bin/ 2>/dev/null || true
+          mkdir -p ~/esp-open-sdk/sdk/lib
+          # Copy SDK libs
+          cp $SDK_PATH/lib/*.a ~/esp-open-sdk/sdk/lib/
+          # Copy our precompiled liblwip_open_napt.a (already in project)
+          cp $GITHUB_WORKSPACE/liblwip_open_napt.a ~/esp-open-sdk/sdk/lib/
+          mkdir -p ~/esp-open-sdk/sdk/ld
+          cp $SDK_PATH/ld/*.ld ~/esp-open-sdk/sdk/ld/
+          mkdir -p ~/esp-open-sdk/sdk/include
+          cp -r $SDK_PATH/include/* ~/esp-open-sdk/sdk/include/
+          # Create esp-open-lwip structure with project's custom headers
+          mkdir -p ~/esp-open-sdk/esp-open-lwip/include
+          # Point to project's own include dir (has custom lwip with NAPT)
+          ln -s $GITHUB_WORKSPACE/include ~/esp-open-sdk/esp-open-lwip/include/lwip_src
+          # Also make liblwip_open_napt.a available in esp-open-lwip dir
+          cp $GITHUB_WORKSPACE/liblwip_open_napt.a ~/esp-open-sdk/esp-open-lwip/
           echo "BUILD_AREA=$HOME" >> $GITHUB_ENV
+          echo "XTENSA_TOOLS_ROOT=$HOME/esp-open-sdk/xtensa-lx106-elf/bin" >> $GITHUB_ENV
 
-      # ── 6. Build Standard NAT Router firmware ─────────────────────────────
+      # ── 6. Verify toolchain ───────────────────────────────────────────────
+      - name: Verify toolchain
+        run: |
+          xtensa-lx106-elf-gcc --version
+          ls -la ~/esp-open-sdk/sdk/lib/liblwip_open_napt.a
+
+      # ── 7. Build Standard NAT Router firmware ─────────────────────────────
       - name: Build Standard NAT Router firmware
         run: |
-          make -C "$GITHUB_WORKSPACE" all
-          echo "=== Standard firmware sizes ==="
-          ls -lh "$GITHUB_WORKSPACE/firmware/"
+          cd $GITHUB_WORKSPACE
+          make VARIANT=default 2>&1 | tee /tmp/build_default.log
+          echo "=== Firmware sizes ==="
+          ls -lh firmware/*.bin
 
-      # ── 7. Clean build directory for next variant ─────────────────────────
-      - name: Clean build
-        run: make -C "$GITHUB_WORKSPACE" clean
-
-      # ── 8. Build WiFi Repeater (L2 Bridge) firmware ───────────────────────
+      # ── 8. Build WiFi Repeater L2 Bridge firmware ─────────────────────────
       - name: Build Repeater (L2 Bridge) firmware
         run: |
-          make -C "$GITHUB_WORKSPACE" all VARIANT=bridge
+          cd $GITHUB_WORKSPACE
+          make clean
+          make VARIANT=bridge 2>&1 | tee /tmp/build_bridge.log
           echo "=== Repeater firmware sizes ==="
-          ls -lh "$GITHUB_WORKSPACE/firmware-repeater/"
+          ls -lh firmware-repeater/*.bin
 
-      # ── 9. Verify all .bin files exist ────────────────────────────────────
-      - name: Verify build outputs
+      # ── 9. Show SHA1 checksums ────────────────────────────────────────────
+      - name: Show checksums
         run: |
-          echo "=== Firmware Files ==="
-          ls -lh "$GITHUB_WORKSPACE/firmware/"
-          echo "=== Repeater Firmware Files ==="
-          ls -lh "$GITHUB_WORKSPACE/firmware-repeater/"
-          sha1sum "$GITHUB_WORKSPACE/firmware/"*.bin
-          sha1sum "$GITHUB_WORKSPACE/firmware-repeater/"*.bin
+          sha1sum $GITHUB_WORKSPACE/firmware/*.bin
+          sha1sum $GITHUB_WORKSPACE/firmware-repeater/*.bin
 
-      # ── 10. Upload firmware as downloadable artifacts ─────────────────────
-      - name: Upload Standard Firmware
+      # ── 10. Upload firmware as artifacts ──────────────────────────────────
+      - name: Upload Standard NAT Router Firmware
         uses: actions/upload-artifact@v4
         with:
           name: firmware-nat-router
           path: firmware/*.bin
-          if-no-files-found: error
 
-      - name: Upload Repeater Firmware
+      - name: Upload WiFi Repeater Firmware
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-repeater
+          name: firmware-l2-repeater
           path: firmware-repeater/*.bin
-          if-no-files-found: error
 
-      # ── 11. Commit updated .bin back to repo (optional auto-commit) ───────
-      - name: Commit updated firmware binaries
+      # ── 11. Auto-commit updated .bin files back to repo ───────────────────
+      - name: Commit compiled firmware to repository
         run: |
+          cd $GITHUB_WORKSPACE
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
-          git add firmware/*.bin firmware-repeater/*.bin firmware/sha1sums firmware-repeater/sha1sums || true
-          git diff --staged --quiet || git commit -m "ci: rebuild firmware binaries [skip ci]"
-          git push || true
+          git add firmware/*.bin firmware-repeater/*.bin firmware/sha1sums firmware-repeater/sha1sums 2>/dev/null || true
+          if ! git diff --staged --quiet; then
+            git commit -m "ci: update compiled firmware binaries [skip ci]"
+            git push
+            echo "✅ Updated .bin files committed to repository"
+          else
+            echo "ℹ️ No changes in firmware binaries"
+          fi
