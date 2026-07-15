@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>ESP8266 WiFi Repeater Installer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body { 
+      font-family: -apple-system, system-ui, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; 
+      line-height: 1.6; 
+      text-align: center; 
+      padding: 60px 20px; 
+      background: linear-gradient(135deg, #0d1117 0%, #161b22 50%, #0d1117 100%);
+      color: #c9d1d9;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+    }
+    .card { 
+      background: rgba(22, 27, 34, 0.95); 
+      border: 1px solid rgba(48, 54, 61, 0.8);
+      max-width: 480px; 
+      width: 100%;
+      margin: auto; 
+      padding: 40px; 
+      border-radius: 16px; 
+      box-shadow: 0 12px 40px rgba(0,0,0,0.5); 
+      backdrop-filter: blur(10px);
+      transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 16px 48px rgba(0,0,0,0.6);
+      border-color: rgba(88, 166, 255, 0.4);
+    }
+    h1 { 
+      margin-top: 0; 
+      color: #58a6ff; 
+      font-size: 1.8rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    p { 
+      color: #8b949e; 
+      margin-bottom: 30px; 
+      font-size: 0.95rem;
+    }
+    label {
+      display: block;
+      text-align: left;
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: #8b949e;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    select { 
+      padding: 12px 16px; 
+      width: 100%; 
+      margin-bottom: 30px; 
+      border-radius: 8px; 
+      border: 1px solid rgba(48, 54, 61, 0.8); 
+      font-size: 15px;
+      background-color: rgba(13, 17, 23, 0.8);
+      color: #c9d1d9;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      cursor: pointer;
+    }
+    select:focus {
+      border-color: #58a6ff;
+      box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.15);
+    }
+    /* Style for the actual button inside the web component */
+    button[slot="activate"] {
+      background: linear-gradient(135deg, #238636, #2ea043);
+      color: white;
+      padding: 14px 28px;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      width: 100%;
+      transition: background 0.3s, transform 0.2s, box-shadow 0.2s;
+      box-shadow: 0 4px 12px rgba(46, 160, 67, 0.2);
+    }
+    button[slot="activate"]:hover {
+      background: linear-gradient(135deg, #2ea043, #3fb950);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 16px rgba(46, 160, 67, 0.35);
+    }
+    button[slot="activate"]:active {
+      transform: translateY(1px);
+    }
+    .footer {
+      margin-top: 35px;
+      font-size: 12px;
+      color: #8b949e;
+      border-top: 1px solid rgba(48, 54, 61, 0.4);
+      padding-top: 20px;
+      line-height: 1.8;
+    }
+    .footer strong {
+      color: #c9d1d9;
+    }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <h1>Firmware Installer</h1>
+  <p>Instal firmware ESP8266 WiFi Repeater secara langsung melalui browser Anda via USB.</p>
+
+  <label for="variant-select">
+    Pilih Varian Firmware:
+  </label>
+  <select id="variant-select">
+    <option value="manifest.json">Standard NAT Router Firmware</option>
+    <option value="manifest_repeater.json">WiFi Repeater Firmware (L2 Bridge)</option>
+  </select>
+
+  <esp-web-install-button id="install-button" manifest="manifest.json">
+    <button slot="activate">Mulai Hubungkan & Instal</button>
+  </esp-web-install-button>
+
+  <div class="footer">
+    Pastikan Anda menggunakan <strong>Google Chrome</strong>, <strong>Microsoft Edge</strong>, atau <strong>Opera</strong>.<br>
+    Browser Anda wajib mendukung fitur <strong>WebUSB</strong>.
+  </div>
+</div>
+
+<script>
+  // Dynamic manifest switching logic
+  const selectEl = document.querySelector("#variant-select");
+  const installEl = document.querySelector("#install-button");
+
+  selectEl.addEventListener("change", () => {
+    installEl.setAttribute("manifest", selectEl.value);
+    console.log("Switched manifest to: " + selectEl.value);
+  });
+</script>
+
+</body>
+</html>

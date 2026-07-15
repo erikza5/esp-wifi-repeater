@@ -1,0 +1,103 @@
+name: Build ESP8266 Firmware
+
+on:
+  push:
+    branches: [ master, main ]
+  workflow_dispatch:   # allow manual trigger from GitHub UI
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+
+    steps:
+      # ── 1. Checkout source ─────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── 2. Install build tools ─────────────────────────────────────────────
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            make gcc g++ git autoconf automake libtool \
+            gperf flex bison texinfo gawk help2man \
+            ncurses-dev libexpat-dev python3 python3-pip \
+            sed libtool-bin unzip wget curl
+
+      # ── 3. Cache esp-open-sdk (save ~60 min on repeat runs) ───────────────
+      - name: Cache esp-open-sdk
+        id: cache-esp-open-sdk
+        uses: actions/cache@v4
+        with:
+          path: ~/esp-open-sdk
+          key: esp-open-sdk-ubuntu22-v1
+
+      # ── 4. Build esp-open-sdk (only on cache miss) ────────────────────────
+      - name: Clone and build esp-open-sdk
+        if: steps.cache-esp-open-sdk.outputs.cache-hit != 'true'
+        run: |
+          cd ~
+          git clone --recursive https://github.com/pfalcon/esp-open-sdk.git
+          cd esp-open-sdk
+          make STANDALONE=n
+          echo "esp-open-sdk build complete"
+          ls -la xtensa-lx106-elf/bin/xtensa-lx106-elf-gcc
+
+      # ── 5. Add toolchain to PATH ───────────────────────────────────────────
+      - name: Setup toolchain PATH
+        run: |
+          echo "$HOME/esp-open-sdk/xtensa-lx106-elf/bin" >> $GITHUB_PATH
+          echo "BUILD_AREA=$HOME" >> $GITHUB_ENV
+
+      # ── 6. Build Standard NAT Router firmware ─────────────────────────────
+      - name: Build Standard NAT Router firmware
+        run: |
+          make -C "$GITHUB_WORKSPACE" all
+          echo "=== Standard firmware sizes ==="
+          ls -lh "$GITHUB_WORKSPACE/firmware/"
+
+      # ── 7. Clean build directory for next variant ─────────────────────────
+      - name: Clean build
+        run: make -C "$GITHUB_WORKSPACE" clean
+
+      # ── 8. Build WiFi Repeater (L2 Bridge) firmware ───────────────────────
+      - name: Build Repeater (L2 Bridge) firmware
+        run: |
+          make -C "$GITHUB_WORKSPACE" all VARIANT=bridge
+          echo "=== Repeater firmware sizes ==="
+          ls -lh "$GITHUB_WORKSPACE/firmware-repeater/"
+
+      # ── 9. Verify all .bin files exist ────────────────────────────────────
+      - name: Verify build outputs
+        run: |
+          echo "=== Firmware Files ==="
+          ls -lh "$GITHUB_WORKSPACE/firmware/"
+          echo "=== Repeater Firmware Files ==="
+          ls -lh "$GITHUB_WORKSPACE/firmware-repeater/"
+          sha1sum "$GITHUB_WORKSPACE/firmware/"*.bin
+          sha1sum "$GITHUB_WORKSPACE/firmware-repeater/"*.bin
+
+      # ── 10. Upload firmware as downloadable artifacts ─────────────────────
+      - name: Upload Standard Firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-nat-router
+          path: firmware/*.bin
+          if-no-files-found: error
+
+      - name: Upload Repeater Firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-repeater
+          path: firmware-repeater/*.bin
+          if-no-files-found: error
+
+      # ── 11. Commit updated .bin back to repo (optional auto-commit) ───────
+      - name: Commit updated firmware binaries
+        run: |
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git add firmware/*.bin firmware-repeater/*.bin firmware/sha1sums firmware-repeater/sha1sums || true
+          git diff --staged --quiet || git commit -m "ci: rebuild firmware binaries [skip ci]"
+          git push || true
