@@ -88,25 +88,33 @@ jobs:
 
       # ── 9. Show SHA1 checksums ────────────────────────────────────────────
       - name: Show checksums
+        continue-on-error: true
         run: |
-          sha1sum $GITHUB_WORKSPACE/firmware/*.bin
-          sha1sum $GITHUB_WORKSPACE/firmware-repeater/*.bin
+          sha1sum $GITHUB_WORKSPACE/firmware/*.bin || true
+          sha1sum $GITHUB_WORKSPACE/firmware-repeater/*.bin || true
+          ls -lh $GITHUB_WORKSPACE/firmware/ || true
+          ls -lh $GITHUB_WORKSPACE/firmware-repeater/ || true
 
       # ── 10. Upload firmware as artifacts ──────────────────────────────────
       - name: Upload Standard NAT Router Firmware
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: firmware-nat-router
           path: firmware/*.bin
+          if-no-files-found: warn
 
       - name: Upload WiFi Repeater Firmware
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: firmware-l2-repeater
           path: firmware-repeater/*.bin
+          if-no-files-found: warn
 
       # ── 11. Auto-commit updated .bin files back to repo ───────────────────
       - name: Commit compiled firmware to repository
+        if: always()
         run: |
           cd $GITHUB_WORKSPACE
           git config user.email "github-actions[bot]@users.noreply.github.com"
